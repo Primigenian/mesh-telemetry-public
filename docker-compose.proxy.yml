@@ -4,7 +4,9 @@ services:
   web:
     environment:
       FORWARDED_ALLOW_IPS: "*"   # trusts the proxy for visitor addresses; publish no port here
-    networks: [proxy]
+    networks:
+      proxy:
+        aliases: [mesh-telemetry-web]
 
 networks:
   proxy:

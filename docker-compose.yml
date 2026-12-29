@@ -10,7 +10,7 @@ name: mesh-telemetry
 
 x-common: &common
   build: .
-  image: mesh-telemetry:latest
+  image: ${COMPOSE_PROJECT_NAME:-mesh-telemetry}:latest
   env_file: .env
   volumes:
     - ./data:/data
@@ -26,7 +26,6 @@ x-common: &common
 services:
   web:
     <<: *common
-    container_name: mesh-telemetry-web
     environment:
       DB_PATH: /data/telemetry.db
     command: ["uvicorn", "app.web.main:app", "--host", "0.0.0.0", "--port", "8080",
@@ -34,7 +33,6 @@ services:
 
   collector:
     <<: *common
-    container_name: mesh-telemetry-collector
     environment:
       DB_PATH: /data/telemetry.db
     command: ["python", "-m", "app.collector.main"]

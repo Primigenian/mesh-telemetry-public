@@ -83,6 +83,9 @@ or tunnel instead.
 | `Login: no reply` | Out of range, wrong path, or repeater down. Try routing "Always flood" once to find a path. |
 | Node is paused | Nothing heard for 72 hours. Fix it, then press Resume. |
 
+To run a second copy on one machine, use a separate folder with its own `COMPOSE_PROJECT_NAME` and `WEB_PORT` in `.env`.
+Only one collector can use a radio at a time, so start just the website with `docker compose up -d web`.
+
 Rootless Docker and Podman may block the serial port. Standard Docker Engine is the supported setup.
 
 ## How it's built
