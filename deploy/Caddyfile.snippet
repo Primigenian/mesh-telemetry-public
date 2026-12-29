@@ -1,0 +1,5 @@
+# For a Caddy you already run: add this to its Caddyfile, use your own domain, then reload Caddy.
+telemetry.example.com {
+	encode zstd gzip
+	reverse_proxy mesh-telemetry-web:8080
+}

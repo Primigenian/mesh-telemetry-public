@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Authenticator code · {{ title }}{% endblock %}
+{% block bodyclass %}login-body{% endblock %}
+{% block mainclass %}login single{% endblock %}
+{% block content %}
+<section class="login-side admin-side">
+  <div class="login-card">
+    <h1><img src="/static/icon.svg" alt="" width="30" height="30"> {{ title }}</h1>
+    <form method="post" action="/login/code">
+      <label>6-digit code from your authenticator app
+        <input type="text" id="otp" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7"
+               autocomplete="one-time-code" placeholder="123 456" required autofocus>
+      </label>
+      {% if error %}<p class="error">{{ error }}</p>{% endif %}
+      <button class="primary">Sign in</button>
+    </form>
+    <p class="small"><a href="/login">Start again</a></p>
+  </div>
+</section>
+{% endblock %}

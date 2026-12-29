@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{% if sess.is_admin %}Monitored nodes{% else %}Nodes{% endif %}</h1>
+    {% if guest_label %}<p class="muted">Shared with: {{ guest_label }}</p>{% endif %}
+  </div>
+  <div class="muted small" id="updated"></div>
+</div>
+{% if sess.is_admin %}<div id="collector" class="status-strip"></div>{% endif %}
+<div id="tiles" class="tiles" data-admin="{{ 1 if sess.is_admin else 0 }}">
+  <p class="muted">Loading…</p>
+</div>
+
+{% if sess.is_admin %}
+<div class="page-head section-gap">
+  <h2>Heard nearby <span class="muted small">(last 7 days, not monitored)</span></h2>
+</div>
+<div id="nearby" class="tiles nearby"></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/common.js?v=1"></script><script src="/static/dashboard.js?v=4"></script>{% endblock %}

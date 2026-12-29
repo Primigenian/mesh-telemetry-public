@@ -1,0 +1,48 @@
+# Two containers sharing one SQLite database in ./data
+#   web       - the website; no USB access
+#   collector - talks to the radio over USB; has no network at all
+#
+# This base file publishes nothing. COMPOSE_FILE in .env adds ONE of these to it:
+#   docker-compose.local.yml  - port on this machine (trying it out, or your own proxy on the host)
+#   docker-compose.caddy.yml  - bundled Caddy with automatic HTTPS for your domain
+#   docker-compose.proxy.yml  - join the Docker network of a reverse proxy you already run
+name: mesh-telemetry
+
+x-common: &common
+  build: .
+  image: mesh-telemetry:latest
+  env_file: .env
+  volumes:
+    - ./data:/data
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  web:
+    <<: *common
+    container_name: mesh-telemetry-web
+    environment:
+      DB_PATH: /data/telemetry.db
+    command: ["uvicorn", "app.web.main:app", "--host", "0.0.0.0", "--port", "8080",
+              "--proxy-headers", "--no-server-header"]
+
+  collector:
+    <<: *common
+    container_name: mesh-telemetry-collector
+    environment:
+      DB_PATH: /data/telemetry.db
+    command: ["python", "-m", "app.collector.main"]
+    network_mode: none
+    group_add: ["${SERIAL_GID:-20}"]   # group that owns the serial port (20 = dialout on Debian/Ubuntu/Pi OS)
+    volumes:
+      - ./data:/data
+      - /dev:/dev               # see /dev/serial/by-id and survive unplug/replug ...
+    device_cgroup_rules:        # ... but only USB serial devices can actually be opened
+      - "c 166:* rmw"           # ttyACM* (native USB boards)
+      - "c 188:* rmw"           # ttyUSB* (CP210x / CH340 boards)

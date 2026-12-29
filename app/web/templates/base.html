@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>{% block title %}{{ title }}{% endblock %}</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css?v=11">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block bodyclass %}{% endblock %}">
+{% if sess %}
+<header class="topbar">
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="22" height="22"> {{ title }}</a>
+  <nav>
+    <a href="/">Nodes</a>
+    {% if sess.is_admin %}<a href="/map">Map</a><a href="/admin">Admin</a>{% endif %}
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf" value="{{ sess.csrf }}">
+      <button class="link">Sign out</button>
+    </form>
+  </nav>
+</header>
+{% endif %}
+<main class="{% block mainclass %}wrap{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

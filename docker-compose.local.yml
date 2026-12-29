@@ -1,0 +1,5 @@
+# Publishes the site on this machine only, unless WEB_BIND says otherwise.
+services:
+  web:
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"

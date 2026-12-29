@@ -1,0 +1,9 @@
+.env
+data/
+import/
+*.db
+*.db-*
+*.csv
+__pycache__/
+*.pyc
+.venv/

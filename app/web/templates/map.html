@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Network map · {{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/leaflet.css">{% endblock %}
+{% block content %}
+<div id="mapdata" data-lat="{{ lat if lat is not none }}" data-lon="{{ lon if lon is not none }}"></div>
+<div class="page-head">
+  <div>
+    <h1>Network map</h1>
+    <p class="muted small">Built only by listening: each line is a link seen in the paths of packets your radio heard.
+      No packets are sent to make it. <span id="heard"></span></p>
+  </div>
+  <div class="ranges" id="ranges">
+    <button data-r="2d">2 days</button><button data-r="7d">7 days</button>
+    <button data-r="30d">30 days</button><button data-r="all">All</button>
+  </div>
+</div>
+<div class="map-wrap card">
+  <div id="map"></div>
+  <div class="map-legend small">
+    <span><i class="lg lg-1h"></i>last hour</span><span><i class="lg lg-1d"></i>today</span>
+    <span><i class="lg lg-7d"></i>this week</span><span><i class="lg lg-old"></i>older</span>
+    <span><i class="lg lg-amb"></i>uncertain (shared code)</span>
+    <span class="muted">Thicker = more packets. Click a line or node for stats.</span>
+  </div>
+</div>
+<div class="card">
+  <h3>Links</h3>
+  <p class="muted small">SNR and RSSI are only known for the last hop into your radio. Links between other repeaters
+    show how often they were used, not their signal.</p>
+  <div class="table-scroll"><table class="data" id="linktable"></table></div>
+</div>
+<div class="card" id="unplaced-card">
+  <h3>Not on the map</h3>
+  <p class="muted small">Nodes seen in paths that don't advertise a location, or codes shared by more than one repeater.
+    {% if lat is none %}Your own radio is here too: set SITE_LAT and SITE_LON in .env to place it on the map.{% endif %}</p>
+  <div id="unplaced"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/common.js?v=1"></script>
+<script src="/static/map.js?v=3"></script>
+{% endblock %}

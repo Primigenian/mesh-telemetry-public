@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% block title %}{{ node.alias or node.name or node.pubkey[:8] }} · {{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css">{% endblock %}
+{% block content %}
+<div id="node" data-pk="{{ node.pubkey }}" data-lat="{{ lat if lat is not none }}" data-lon="{{ lon if lon is not none }}"
+     data-admin="{{ 1 if sess.is_admin else 0 }}" data-manage="{{ 1 if manage and node.monitored else 0 }}"
+     data-csrf="{{ sess.csrf if manage else '' }}"></div>
+<p class="crumb"><a href="/">← All nodes</a></p>
+<div class="page-head">
+  <div>
+    <h1>{{ node.alias or node.name or node.pubkey[:8] }}</h1>
+    <p class="muted small">
+      {{ types.get(node.type or 0, "unknown")|capitalize }}
+      {% if sess.is_admin %} · <span class="mono">{{ node.pubkey[:16] }}…</span>{% endif %}
+      {% if node.alias and node.name %} · advertises as “{{ node.name }}”{% endif %}
+      · <span id="interval"></span>
+    </p>
+  </div>
+  {% if manage and node.monitored %}
+  <div class="actions">
+    {% if node.state == 'paused' %}
+      {% if sess.is_admin %}
+      <form method="post" action="/admin/node/{{ node.pubkey }}/do/resume" class="inline">
+        <input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="next" value="node">
+        <button>Resume polling</button>
+      </form>
+      {% endif %}
+    {% elif poll_wait %}
+      <button disabled title="Poll now can be used once every 15 minutes">Poll now in {{ (poll_wait / 60)|round(0, 'ceil')|int }} min</button>
+    {% else %}
+    <form method="post" action="/admin/node/{{ node.pubkey }}/do/poll-now" class="inline">
+      <input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="next" value="node">
+      <button>Poll now</button>
+    </form>
+    {% endif %}
+    {% if sess.is_admin %}<a class="button" href="/admin#node-{{ node.pubkey[:12] }}">Settings</a>
+    {% else %}<a class="button" href="#manage">Settings</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if node.state == 'paused' and node.monitored %}
+<div class="banner warn">Polling paused: {{ node.paused_reason }}{% if node.heard_again %} — <b>heard again since</b>{% endif %}</div>
+{% endif %}
+
+<div class="stats" id="stats"></div>
+
+<div class="range-bar">
+  <div class="ranges" id="ranges">
+    <button data-r="6h">6 h</button><button data-r="24h">24 h</button>
+    <button data-r="3d">3 days</button><button data-r="7d">7 days</button><button data-r="all">All</button>
+  </div>
+  <span class="muted small" id="updated"></span>
+</div>
+
+<div class="card chart-card">
+  <h3>Battery voltage (V)</h3>
+  <p class="muted small">{% if lat is not none %}Shaded = night (sunset to sunrise). {% endif %}Red dashed line = node rebooted (uptime reset).
+    Purple dotted line = the route to the node changed.</p>
+  <div id="ch-bat" class="chart"></div>
+</div>
+<div class="card chart-card">
+  <h3>Link SNR (dB)</h3>
+  <p class="muted small">Blue is the <b>last hop into this radio</b>; orange is the last packet the node itself heard
+    (from whichever neighbour sent it). Over a multi-hop route neither is the end-to-end signal, so the level
+    shifts when the route changes (purple dotted line). See Routing below for SNR per route.</p>
+  <div id="ch-snr" class="chart"></div>
+</div>
+<div id="sensor-charts"></div>
+<div class="card chart-card">
+  <h3>Noise floor &amp; RSSI (dBm)</h3>
+  <div id="ch-noise" class="chart"></div>
+</div>
+<div class="card chart-card">
+  <h3>Traffic between polls (packets)</h3>
+  <div id="ch-pkts" class="chart"></div>
+</div>
+
+
+{% set clk = clock_text(node.clock_offset_s) %}
+<div class="card" id="device">
+  <h3>Device</h3>
+  <dl class="device">
+    <dt>Firmware</dt>
+    <dd>{% if node.fw_version %}<b>{{ node.fw_version }}</b>{% elif node.fw_error %}<span class="warn-text">unknown</span>
+        <span class="muted small">({{ node.fw_error }})</span>{% else %}<span class="muted">not checked yet</span>{% endif %}
+        {% if node.fw_level is not none %}<span class="muted small"> · level {{ node.fw_level }}</span>{% endif %}
+        {% if node.fw_checked_at %}<span class="muted small"> · checked <span class="ts" data-ts="{{ node.fw_checked_at }}"></span></span>{% endif %}
+        {% if sess.is_admin and node.monitored %}
+        <form method="post" action="/admin/node/{{ node.pubkey }}/do/fw-check" class="inline">
+          <input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="next" value="node">
+          <button class="link small" title="Asks on the next successful poll">check on next poll</button>
+        </form>{% endif %}</dd>
+    {% if node.owner_info %}<dt>Owner info</dt><dd class="note-text">{{ node.owner_info }}</dd>{% endif %}
+    <dt>Clock</dt>
+    <dd>{% if clk[1] %}<span class="pill warn">{{ clk[0] }}</span>{% else %}{{ clk[0] }}{% endif %}
+        {% if node.clock_checked_at %}<span class="muted small"> · from {{ "login reply" if node.clock_source == "login" else "its advert" }},
+          <span class="ts" data-ts="{{ node.clock_checked_at }}"></span></span>{% endif %}
+        {% if clk[1] %}<div class="muted small">Fix: log in from the MeshCore app and run clock sync.</div>{% endif %}</dd>
+  </dl>
+  <p class="muted small">Firmware is checked weekly; the clock with every login (about every 3 hours) and from adverts.</p>
+</div>
+
+<div class="card" id="routing">
+  <h3>Routing</h3>
+  <p class="route-now">
+    <span class="pill {{ 'ok' if routing.mode == 'static' else '' }}">{{ routing.label }}</span>
+    {% if routing.mode == 'static' %}
+      <span class="route-chain">This radio →
+      {% for h in routing.hops %}<b>{{ h.name or h.hex }}</b> → {% endfor %}
+      <b>{{ node.alias or node.name or node.pubkey[:8] }}</b></span>
+      {% if routing.has_backup %}
+      <span class="route-chain"><span class="pill">backup</span> This radio →
+      {% for h in routing.backup %}<b>{{ h.name or h.hex }}</b> → {% endfor %}
+      <b>{{ node.alias or node.name or node.pubkey[:8] }}</b></span>
+      <span class="muted small">Never floods. Each cycle tries primary, then backup, then primary again (20 s apart).</span>
+      {% else %}
+      <span class="muted small">Never floods. If this path fails, polls fail until it's changed.</span>
+      {% endif %}
+    {% endif %}
+  </p>
+  <p class="muted small">Routes used for polls in the selected range. “Share” is the share of successful polls;
+    “Success” is how often that route worked when tried.</p>
+  <div class="table-scroll"><table id="routes" class="data routes"></table></div>
+
+  {% if manage and node.monitored %}
+  <details class="route-edit" {% if routing.mode == 'static' %}open{% endif %}>
+    <summary>Change routing</summary>
+    <form method="post" action="/admin/node/{{ node.pubkey }}/route" class="route-form">
+      <input type="hidden" name="csrf" value="{{ sess.csrf }}">
+      {% if sess.is_admin %}
+      <label class="check"><input type="radio" name="mode" value="auto" {% if routing.mode == 'auto' %}checked{% endif %}>
+        Auto: learn a path, flood if it fails <span class="muted small">(default)</span></label>
+      <label class="check"><input type="radio" name="mode" value="flood" {% if routing.mode == 'flood' %}checked{% endif %}>
+        Always flood <span class="muted small">(most airtime: every repeater in range passes it on)</span></label>
+      <label class="check"><input type="radio" name="mode" value="static" {% if routing.mode == 'static' %}checked{% endif %}>
+        Static path: these repeaters in order, nearest to this radio first</label>
+      {% else %}
+      <input type="hidden" name="mode" value="static">
+      <p class="small">Static path: the repeaters polls go through, nearest to the polling radio first. Polls never flood.</p>
+      {% endif %}
+      <div class="hops-title small"><b>Primary path</b></div>
+      <div class="hops">
+        {% for sel in static_sel %}
+        <label>Hop {{ loop.index }}
+          <select name="hop">
+            <option value="">{{ "— none (straight to node) —" if loop.first else "— none —" }}</option>
+            {% for r in repeaters %}
+            <option value="{{ r.pubkey }}" {% if r.pubkey == sel.match %}selected{% endif %}>{{ r.nm }} ({{ r.pubkey[:2 * hash_size] }})</option>
+            {% endfor %}
+            {% if sel.value and not sel.match %}<option value="{{ sel.value }}" selected>{{ sel.value }} (not a known repeater)</option>{% endif %}
+          </select>
+        </label>
+        {% endfor %}
+      </div>
+      <label class="check"><input type="checkbox" name="use_backup" value="1" {% if routing.has_backup %}checked{% endif %}>
+        <b>Backup path</b>: tried if the primary gets no reply</label>
+      <div class="hops">
+        {% for sel in backup_sel %}
+        <label>Hop {{ loop.index }}
+          <select name="hop2">
+            <option value="">{{ "— none (straight to node) —" if loop.first else "— none —" }}</option>
+            {% for r in repeaters %}
+            <option value="{{ r.pubkey }}" {% if r.pubkey == sel.match %}selected{% endif %}>{{ r.nm }} ({{ r.pubkey[:2 * hash_size] }})</option>
+            {% endfor %}
+            {% if sel.value and not sel.match %}<option value="{{ sel.value }}" selected>{{ sel.value }} (not a known repeater)</option>{% endif %}
+          </select>
+        </label>
+        {% endfor %}
+      </div>
+      <p class="muted small">Codes in brackets are the {{ hash_size }}-byte repeater codes the polling radio sends. Two repeaters
+        sharing a code can't be told apart. Tip: use the buttons in the table above instead of picking by hand.</p>
+      <button class="primary">Save routing</button>
+    </form>
+  </details>
+  {% endif %}
+</div>
+
+{% if manage and node.monitored %}
+<div class="card" id="manage">
+  <h3>Settings</h3>
+  <form method="post" action="/admin/node/{{ node.pubkey }}/update" class="grid-form" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ sess.csrf }}"><input type="hidden" name="next" value="node">
+    <label>Tile name<input type="text" name="alias" maxlength="40" value="{{ node.alias or '' }}" placeholder="{{ node.name or '' }}" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
+    <label>Poll every (minutes)<input type="number" name="interval" value="{{ node.poll_interval }}" min="{{ min_iv }}" max="{{ max_iv }}"></label>
+    <label class="check"><input type="checkbox" name="change_secret" value="1"> change access key</label>
+    <label>Repeater access key<input type="text" name="node_secret" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" placeholder="(only if ticked; blank = open guest access)"></label>
+    <div class="form-foot"><button class="primary">Save settings</button>
+      {% if not sess.is_admin %}<span class="muted small">Minimum {{ min_iv }} minutes between polls.</span>{% endif %}</div>
+  </form>
+</div>
+
+<details class="card" id="changes">
+  <summary>Change log</summary>
+  <table class="data">
+    <tr><th>When</th><th>Who</th><th>Change</th></tr>
+    {% for ch in changes %}
+    <tr><td><span class="ts" data-ts="{{ ch.ts }}"></span></td><td>{{ ch.who }}</td><td class="wrap-cell">{{ ch.what }}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">No changes yet.</td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% endif %}
+
+<details class="card">
+  <summary>Table view</summary>
+  <div class="table-scroll"><table id="table" class="data"></table></div>
+</details>
+
+<details class="card">
+  <summary>Recent polls</summary>
+  <table id="polls" class="data"></table>
+</details>
+
+<div class="card" id="notes">
+  <h3>Notes</h3>
+  {% if manage %}
+  <form method="post" action="/admin/node/{{ node.pubkey }}/note" class="note-form">
+    <input type="hidden" name="csrf" value="{{ sess.csrf }}">
+    <textarea name="text" rows="2" maxlength="2000" placeholder="e.g. Tilted panel 10° north" required></textarea>
+    {% if sess.is_admin %}<label class="check"><input type="checkbox" name="public" value="1"> Guests can see this note</label>
+    {% else %}<span class="muted small">Your notes are visible to anyone who can see this node.</span>{% endif %}
+    <button>Add note</button>
+  </form>
+  {% endif %}
+  {% for n in notes %}
+  <div class="note">
+    <div class="note-meta muted small"><span class="ts" data-ts="{{ n.ts }}"></span>
+      {% if n.code_id %} · by guest{% endif %}
+      {% if sess.is_admin %} · {{ "guest-visible" if n.public else "private" }}{% endif %}
+      {% if sess.is_admin or (manage and n.code_id == sess.code_id) %}
+      <form method="post" action="/admin/note/{{ n.id }}/delete" class="inline">
+        <input type="hidden" name="csrf" value="{{ sess.csrf }}"><button class="link danger">delete</button>
+      </form>{% endif %}
+    </div>
+    <div class="note-text">{{ n.text }}</div>
+  </div>
+  {% else %}
+  <p class="muted">No notes yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/vendor/uPlot.iife.min.js"></script>
+<script src="/static/common.js?v=1"></script>
+<script src="/static/node.js?v=5"></script>
+{% endblock %}

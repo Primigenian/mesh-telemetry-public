@@ -1,0 +1,7 @@
+.git
+.env
+data
+import
+*.db
+*.csv
+__pycache__

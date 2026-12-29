@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ title }}{% endblock %}
+{% block bodyclass %}login-body{% endblock %}
+{% block mainclass %}login{% endblock %}
+{% block content %}
+<section class="login-side admin-side">
+  <div class="login-card">
+    <h1><img src="/static/icon.svg" alt="" width="30" height="30"> {{ title }}</h1>
+    <h2>Admin</h2>
+    {% if not admin_ready %}
+      <p class="muted">Admin account not set up yet. Run <code>set-admin</code> on the server (see README).</p>
+    {% else %}
+    <form method="post" action="/login/admin" autocomplete="on">
+      <label>Username
+        <input type="text" name="username" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" maxlength="100" required>
+      </label>
+      <label>Password
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <label class="check"><input type="checkbox" name="remember" value="1" checked> Remember this device</label>
+      {% if admin_error %}<p class="error">{{ admin_error }}</p>{% endif %}
+      <button class="primary">Next</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+<div class="login-divider" aria-hidden="true"></div>
+<section class="login-side guest-side">
+  <div class="login-card">
+    <h2>Guest access</h2>
+    <p class="muted">Got a code? Enter it to see the nodes it's been shared for.</p>
+    <form method="post" action="/login/guest" autocomplete="off">
+      <label>Guest code
+        <input type="text" name="guest_code" class="code-input" autocapitalize="characters"
+               spellcheck="false" placeholder="XXXX-XXXX-XXXX" maxlength="20" required>
+      </label>
+      <label class="check"><input type="checkbox" name="remember" value="1" checked> Remember this device</label>
+      {% if guest_error %}<p class="error">{{ guest_error }}</p>{% endif %}
+      <button class="primary">View nodes</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

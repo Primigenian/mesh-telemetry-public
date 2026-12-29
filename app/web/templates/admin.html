@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Admin · {{ title }}{% endblock %}
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ sess.csrf }}">{% endmacro %}
+{% macro nodename(n) %}{{ n.alias or n.name or n.pubkey[:8] }}{% endmacro %}
+{% block content %}
+<h1>Admin</h1>
+
+<nav class="jump">
+  <a href="#radio">Radio</a><a href="#add">Add node</a><a href="#monitored">Monitored</a>
+  <a href="#guests">Guest codes</a><a href="#sessions">Devices</a>
+</nav>
+
+<!-- ============================== RADIO -->
+<section class="card" id="radio">
+  <h2>Radio</h2>
+  {% if stale %}
+    <p class="error">Collector not running (no heartbeat in the last minute).</p>
+  {% else %}
+    <p>
+      {% if collector.connected %}<span class="dot ok"></span> Connected to
+        <b>{{ collector.radio_name or "radio" }}</b> on <span class="mono small path">{{ (collector.radio_path or "").replace('/dev/serial/by-id/', '…/') }}</span>
+        {% if collector.radio_freq %} · {{ collector.radio_freq }} MHz, BW {{ collector.radio_bw }}, SF {{ collector.radio_sf }}{% endif %}
+        · {{ collector.contacts }} contacts on radio
+      {% else %}<span class="dot bad"></span> Not connected{% if collector.error %}: {{ collector.error }}{% endif %}{% endif %}
+    </p>
+  {% endif %}
+  <div class="table-scroll"><table class="data">
+    <tr><th>Serial device</th><th>Radio name</th><th>Status</th><th></th></tr>
+    {% for r in radios %}
+    <tr>
+      <td class="mono small path">{{ r.path.replace('/dev/serial/by-id/', '…/') }}</td>
+      <td>{{ r.name or "—" }}</td>
+      <td>{% if r.ok %}MeshCore companion{% else %}<span class="muted">not MeshCore / unplugged</span>{% endif %}
+          {% if r.path == active_radio %} · <b>active</b>{% endif %}</td>
+      <td>{% if r.ok and r.path != active_radio %}
+        <form method="post" action="/admin/radio/select" class="inline">{{ csrf_field() }}
+          <input type="hidden" name="path" value="{{ r.path }}"><button>Use this radio</button></form>
+      {% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">No radios scanned yet.</td></tr>
+    {% endfor %}
+  </table></div>
+  <div class="row-actions">
+    <form method="post" action="/admin/radio/scan" class="inline">{{ csrf_field() }}<button>Scan for radios</button></form>
+    <form method="post" action="/admin/radio/reconnect" class="inline">{{ csrf_field() }}<button>Reconnect</button></form>
+    <form method="post" action="/admin/radio/sync" class="inline">{{ csrf_field() }}<button>Refresh contacts</button></form>
+  </div>
+  {% if cmds %}<p class="muted small">Recent:
+    {% for c in cmds %}{{ c.cmd }} ({{ c.status }}){% if not loop.last %}, {% endif %}{% endfor %}
+    · reload the page to see results</p>{% endif %}
+</section>
+
+<!-- ============================== ADD NODE -->
+<section class="card" id="add">
+  <h2>Add a node to monitoring</h2>
+  <form method="post" action="/admin/monitor" class="grid-form" autocomplete="off">
+    {{ csrf_field() }}
+    <label>Node
+      <select name="pubkey" required>
+        <option value="">Choose a node heard on the mesh…</option>
+        {% for n in addable %}
+        <option value="{{ n.pubkey }}" {% if add and n.pubkey == add %}selected{% endif %}>
+          {{ n.name or n.pubkey[:8] }} ({{ types.get(n.type or 0) }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Tile name (optional)<input type="text" name="alias" maxlength="40" autocomplete="off" data-1p-ignore data-lpignore="true"></label>
+    <label>Repeater access key
+      <input type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" name="node_secret" maxlength="64" placeholder="blank = open guest access">
+    </label>
+    <label>Poll every (minutes)
+      <input type="number" name="interval" value="30" min="{{ min_iv }}" max="{{ max_iv }}" required>
+    </label>
+    <div class="form-foot"><button class="primary">Start monitoring</button>
+      <span class="muted small">Use 15 min or more for other people's repeaters. Every poll uses shared airtime.</span></div>
+  </form>
+  <details>
+    <summary class="small">Not heard yet? Add by public key</summary>
+    <form method="post" action="/admin/monitor" class="grid-form" autocomplete="off">
+      {{ csrf_field() }}
+      <label>Public key (64 hex)<input type="text" name="pubkey" pattern="[0-9a-fA-F]{64}" required class="mono"></label>
+      <label>Tile name<input type="text" name="alias" maxlength="40" autocomplete="off"></label>
+      <label>Repeater access key<input type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" name="node_secret" maxlength="64"></label>
+      <label>Poll every (minutes)<input type="number" name="interval" value="30" min="{{ min_iv }}" max="{{ max_iv }}"></label>
+      <div class="form-foot"><button>Add</button></div>
+    </form>
+  </details>
+</section>
+
+<!-- ============================== MONITORED -->
+<section class="card" id="monitored">
+  <h2>Monitored nodes</h2>
+  {% for n in monitored %}
+  <div class="mon-row {% if n.state == 'paused' %}paused{% endif %}" id="node-{{ n.pubkey[:12] }}">
+    <div class="mon-head">
+      <a href="/node/{{ n.pubkey }}"><b>{{ nodename(n) }}</b></a>
+      <span class="muted small">{{ types.get(n.type or 0) }} · <span class="mono">{{ n.pubkey[:12] }}</span></span>
+      <a class="pill" href="/node/{{ n.pubkey }}#routing">route: {{ {"auto": "auto", "flood": "flood", "static": "static path"}.get(n.route_mode or "auto") }}</a>
+      {% if n.state == 'paused' %}
+        <span class="pill warn">paused</span> <span class="small">{{ n.paused_reason }}</span>
+        {% if n.heard_again %}<span class="pill ok">heard again</span>{% endif %}
+      {% elif n.last_error %}<span class="pill warn" title="{{ n.last_error }}">last: {{ n.last_error }}</span>
+      {% else %}<span class="pill ok">ok</span>{% endif %}
+    </div>
+    <form method="post" action="/admin/node/{{ n.pubkey }}/update" class="inline-form" autocomplete="off">
+      {{ csrf_field() }}
+      <label>Name <input type="text" name="alias" value="{{ n.alias or '' }}" maxlength="40" placeholder="{{ n.name or '' }}"></label>
+      <label>Every <input type="number" name="interval" value="{{ n.poll_interval }}" min="{{ min_iv }}" max="{{ max_iv }}" class="num"> min</label>
+      <label class="check"><input type="checkbox" name="change_secret" value="1"> change access key</label>
+      <input type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" name="node_secret" maxlength="64" placeholder="(only if ticked)">
+      <button>Save</button>
+    </form>
+    <div class="row-actions">
+      {% if n.state == 'paused' %}
+      <form method="post" action="/admin/node/{{ n.pubkey }}/do/resume" class="inline">{{ csrf_field() }}<button>Resume</button></form>
+      {% else %}
+      <form method="post" action="/admin/node/{{ n.pubkey }}/do/poll-now" class="inline">{{ csrf_field() }}<button>Poll now</button></form>
+      {% endif %}
+      <form method="post" action="/admin/node/{{ n.pubkey }}/do/unmonitor" class="inline">{{ csrf_field() }}<button class="danger">Stop monitoring</button></form>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">Nothing monitored yet. Add a node above.</p>
+  {% endfor %}
+</section>
+
+<!-- ============================== GUEST CODES -->
+<section class="card" id="guests">
+  <h2>Guest codes</h2>
+  <p class="muted small">Each code only shows the nodes ticked for it, and lasts until revoked.
+    “Can manage” lets that guest set static paths (primary + backup), poll interval (15 min minimum),
+    tile name, access key and notes, and use Poll now once every 15 minutes. Every change shows in the node's change log.</p>
+
+  {% for g in codes %}
+  {% set mine = code_nodes.get(g.id, [])|map(attribute='pubkey')|list %}
+  {% set managed = code_nodes.get(g.id, [])|selectattr('manage')|map(attribute='pubkey')|list %}
+  <div class="guest-row {% if made == g.id %}just-made{% endif %}" id="code-{{ g.id }}">
+    <div class="guest-head">
+      <b>{{ g.label }}</b>
+      <span class="muted small">{{ mine|length }} node{{ "" if mine|length == 1 else "s" }}{% if managed %} ({{ managed|length }} managed){% endif %}
+        · {{ g.devices }} device{{ "" if g.devices == 1 else "s" }} signed in
+        · last used {% if g.last_used %}<span class="ts" data-ts="{{ g.last_used }}"></span>{% else %}never{% endif %}</span>
+    </div>
+    {% if g.code %}
+    <details class="code-box" {% if made == g.id %}open{% endif %}>
+      <summary>{% if made == g.id %}New code. Copy it and send it on{% else %}Show code{% endif %}</summary>
+      <div class="big-code mono">{{ g.code }}</div>
+    </details>
+    {% else %}
+    <p class="muted small">Made before codes could be shown again. Press “New code” to get one you can view.</p>
+    {% endif %}
+    <form method="post" action="/admin/guest/{{ g.id }}/nodes" class="node-perms">
+      {{ csrf_field() }}
+      <table class="data perms">
+        <tr><th>Node</th><th>Can see</th><th>Can manage</th></tr>
+        {% for n in monitored %}
+        <tr><td>{{ nodename(n) }}</td>
+          <td><input type="checkbox" name="nodes" value="{{ n.pubkey }}" {% if n.pubkey in mine %}checked{% endif %} aria-label="see {{ nodename(n) }}"></td>
+          <td><input type="checkbox" name="manage" value="{{ n.pubkey }}" {% if n.pubkey in managed %}checked{% endif %} aria-label="manage {{ nodename(n) }}"></td></tr>
+        {% endfor %}
+      </table>
+      <button>Save</button>
+    </form>
+    <div class="row-actions">
+      <form method="post" action="/admin/guest/{{ g.id }}/regenerate" class="inline">{{ csrf_field() }}<button title="Old code stops working and its devices are signed out">New code</button></form>
+      <form method="post" action="/admin/guest/{{ g.id }}/revoke" class="inline">{{ csrf_field() }}<button class="danger">Revoke</button></form>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">No guest codes yet.</p>
+  {% endfor %}
+
+  <details class="new-code" {% if not codes %}open{% endif %}>
+    <summary><b>+ Create a guest code</b></summary>
+    <form method="post" action="/admin/guest" class="guest-form" autocomplete="off">
+      {{ csrf_field() }}
+      <label>Who it's for<input type="text" name="label" maxlength="60" required placeholder="e.g. Sam, hilltop repeater"></label>
+      <fieldset><legend>Nodes this code can see / manage</legend>
+        <table class="data perms">
+          <tr><th>Node</th><th>Can see</th><th>Can manage</th></tr>
+          {% for n in monitored %}
+          <tr><td>{{ nodename(n) }}</td><td><input type="checkbox" name="nodes" value="{{ n.pubkey }}"></td>
+            <td><input type="checkbox" name="manage" value="{{ n.pubkey }}"></td></tr>
+          {% else %}<tr><td colspan="3" class="muted small">Monitor a node first.</td></tr>{% endfor %}
+        </table>
+      </fieldset>
+      <button class="primary">Create code</button>
+    </form>
+  </details>
+</section>
+
+<!-- ============================== SESSIONS -->
+<section class="card" id="sessions">
+  <h2>Signed-in devices</h2>
+  <div class="table-scroll"><table class="data">
+    <tr><th>Who</th><th>Device</th><th>Last seen</th><th>Expires</th><th></th></tr>
+    {% for x in sessions %}
+    <tr>
+      <td>{{ "Admin" if x.kind == "admin" else "Guest: " ~ (x.label or "?") }}{% if x.token_hash == sess.token_hash %} <b>(this device)</b>{% endif %}</td>
+      <td class="small">{{ x.ua[:60] }}<br><span class="muted mono">{{ x.ip }}</span></td>
+      <td><span class="ts" data-ts="{{ x.last_seen }}"></span></td>
+      <td><span class="ts" data-ts="{{ x.expires }}"></span></td>
+      <td><form method="post" action="/admin/session/{{ x.token_hash }}/revoke" class="inline">{{ csrf_field() }}<button class="danger">Sign out</button></form></td>
+    </tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/common.js?v=1"></script>{% endblock %}

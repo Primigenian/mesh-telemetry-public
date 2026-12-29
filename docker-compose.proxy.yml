@@ -1,0 +1,12 @@
+# Joins the Docker network of a reverse proxy you already run.
+# Point the proxy at http://mesh-telemetry-web:8080 (Caddy example: deploy/Caddyfile.snippet).
+services:
+  web:
+    environment:
+      FORWARDED_ALLOW_IPS: "*"   # trusts the proxy for visitor addresses; publish no port here
+    networks: [proxy]
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK in .env}
